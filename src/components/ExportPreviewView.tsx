@@ -402,10 +402,12 @@ export function ExportPreviewView({
                                 `Excel (.xlsx) "${item.title}" berhasil diunduh.`
                               )
                             );
-                          } catch {
+                          } catch (err) {
                             onNotify(
                               'error',
-                              t('Failed to generate Excel file.', 'Gagal membuat file Excel.')
+                              err instanceof Error
+                                ? err.message
+                                : t('Failed to generate Excel file.', 'Gagal membuat file Excel.')
                             );
                           } finally {
                             setCardDownloadingKey(null);

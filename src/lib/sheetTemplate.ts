@@ -1350,9 +1350,57 @@ export function buildLoopedSheetFromTemplate(
     colWidths: [...tpl.colWidths],
     rowHeights: outRowHeights,
     cells: outCells,
-    merges: outMerges,
+    merges: sanitizeSheetMerges(outMerges, outRowHeights.length, tpl.colWidths.length),
     images: outImages,
     dataRowIndex: null,
     dataRowIndices: [],
   };
+}
+
+export function sanitizeSheetMerges(
+  merges: SheetMergeRange[] | undefined,
+  rowCount: number,
+  colCount: number
+): SheetMergeRange[] {
+  if (!Array.isArray(merges) || rowCount <= 0 || colCount <= 0) return [];
+  const occupied = new Set<string>();
+  const valid: SheetMergeRange[] = [];
+
+  for (const raw of merges) {
+    if (!raw) continue;
+    const startRow = Math.max(0, Math.min(rowCount - 1, Math.min(raw.startRow, raw.endRow)));
+    const endRow = Math.max(0, Math.min(rowCount - 1, Math.max(raw.startRow, raw.endRow)));
+    const startCol = Math.max(0, Math.min(colCount - 1, Math.min(raw.startCol, raw.endCol)));
+    const endCol = Math.max(0, Math.min(colCount - 1, Math.max(raw.startCol, raw.endCol)));
+
+    if (
+      !Number.isInteger(startRow) ||
+      !Number.isInteger(endRow) ||
+      !Number.isInteger(startCol) ||
+      !Number.isInteger(endCol)
+    ) {
+      continue;
+    }
+    if (startRow === endRow && startCol === endCol) continue;
+
+    let overlaps = false;
+    for (let r = startRow; r <= endRow && !overlaps; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        if (occupied.has(cellKey(r, c))) {
+          overlaps = true;
+          break;
+        }
+      }
+    }
+    if (overlaps) continue;
+
+    for (let r = startRow; r <= endRow; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        occupied.add(cellKey(r, c));
+      }
+    }
+    valid.push({ startRow, startCol, endRow, endCol });
+  }
+
+  return valid;
 }

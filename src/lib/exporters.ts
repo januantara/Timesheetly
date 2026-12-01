@@ -25,6 +25,7 @@ import {
   getMergeCoveringCell,
   pxOffsetToExcelCol,
   pxOffsetToExcelRow,
+  sanitizeSheetMerges,
 } from './sheetTemplate';
 
 export interface ExportMetadataOptions {
@@ -229,7 +230,11 @@ export async function exportSheetToExcel(
   workbook.created = new Date();
 
   const safeSheetName =
-    sheetLabel.slice(0, 28).replace(/[*?:\\/[\]]/g, '') || 'Report';
+    sheetLabel
+      .slice(0, 28)
+      .replace(/[*?:\\/[\]]/g, '')
+      .replace(/^'+|'+$/g, '')
+      .trim() || 'Report';
   const ws = workbook.addWorksheet(safeSheetName, {
     pageSetup: {
       paperSize: 9,
@@ -253,63 +258,93 @@ export async function exportSheetToExcel(
     width: Math.max(6, Math.round((px || 100) / 7.5)),
   }));
 
+  const cleanMerges = sanitizeSheetMerges(sheet.merges, rowCount, colCount);
+
   for (let r = 0; r < rowCount; r++) {
     const excelRow = ws.getRow(r + 1);
     let maxHeight = Math.round((sheet.rowHeights[r] || 24) * 0.75);
 
     for (let c = 0; c < colCount; c++) {
+      const merge = getMergeCoveringCell(cleanMerges, r, c);
+      const isMergeSlave = Boolean(
+        merge && (merge.startRow !== r || merge.startCol !== c)
+      );
+
       const cellData = sheet.cells[cellKey(r, c)];
       const rawVal = cellData?.value ?? '';
       const evalRes = evaluateSheetCell(sheet, r, c);
       const cell = excelRow.getCell(c + 1);
 
-      if (evalRes.isFormula) {
-        if (evalRes.numericValue !== null && !evalRes.isError) {
-          cell.value = {
-            formula: toExcelFormulaString(rawVal),
-            result: evalRes.numericValue,
-          };
+      if (!isMergeSlave) {
+        if (evalRes.isFormula) {
+          if (
+            evalRes.numericValue !== null &&
+            Number.isFinite(evalRes.numericValue) &&
+            !evalRes.isError
+          ) {
+            cell.value = {
+              formula: toExcelFormulaString(rawVal),
+              result: evalRes.numericValue,
+            };
+          } else {
+            cell.value = evalRes.display;
+          }
+        } else if (
+          evalRes.numericValue !== null &&
+          Number.isFinite(evalRes.numericValue)
+        ) {
+          cell.value = evalRes.numericValue;
         } else {
-          cell.value = evalRes.display;
+          cell.value = rawVal;
         }
-      } else if (evalRes.numericValue !== null) {
-        cell.value = evalRes.numericValue;
-      } else {
-        cell.value = rawVal;
       }
 
       const charWidth = Math.max(6, Math.round((sheet.colWidths[c] || 100) / 7.5));
-      const neededH = applyCellStyleToExcel(cell, cellData, charWidth, evalRes.display);
-      if (evalRes.display && neededH > maxHeight) {
+      const neededH = applyCellStyleToExcel(
+        cell,
+        cellData,
+        charWidth,
+        isMergeSlave ? '' : evalRes.display
+      );
+      if (!isMergeSlave && evalRes.display && neededH > maxHeight) {
         maxHeight = Math.max(maxHeight, neededH);
-      }
-    }
-
-    for (const m of sheet.merges) {
-      if (m.startRow === r) {
-        ws.mergeCells(m.startRow + 1, m.startCol + 1, m.endRow + 1, m.endCol + 1);
       }
     }
 
     excelRow.height = maxHeight;
   }
 
+  for (const m of cleanMerges) {
+    try {
+      ws.mergeCells(m.startRow + 1, m.startCol + 1, m.endRow + 1, m.endCol + 1);
+    } catch {
+      // Ignore any remaining incompatible merge range
+    }
+  }
+
   for (const img of sheet.images) {
-    const png = await imageToPngDataUrl(img.dataUrl);
-    if (!png) continue;
+    try {
+      const png = await imageToPngDataUrl(img.dataUrl);
+      if (!png || !png.base64) continue;
 
-    const imageId = workbook.addImage({
-      base64: png.base64,
-      extension: 'png',
-    });
+      const imageId = workbook.addImage({
+        base64: png.base64,
+        extension: 'png',
+      });
 
-    const colCoord = pxOffsetToExcelCol(sheet.colWidths, img.xPx);
-    const rowCoord = pxOffsetToExcelRow(sheet.rowHeights, img.yPx);
+      const colCoord = pxOffsetToExcelCol(sheet.colWidths, img.xPx);
+      const rowCoord = pxOffsetToExcelRow(sheet.rowHeights, img.yPx);
 
-    ws.addImage(imageId, {
-      tl: { col: colCoord, row: rowCoord },
-      ext: { width: img.widthPx, height: img.heightPx },
-    });
+      ws.addImage(imageId, {
+        tl: { col: colCoord, row: rowCoord },
+        ext: {
+          width: Math.max(1, Math.round(img.widthPx || png.width || 60)),
+          height: Math.max(1, Math.round(img.heightPx || png.height || 60)),
+        },
+      });
+    } catch {
+      // Skip invalid/corrupt embedded image rather than aborting Excel export
+    }
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
