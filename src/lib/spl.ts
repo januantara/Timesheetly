@@ -367,6 +367,7 @@ function escapeHtml(text: string): string {
 
 export function buildSplPageStylesCss(): string {
   return `
+    .spl-page,
     .spl-page * { box-sizing: border-box; }
     .spl-page {
       width: 794px;
@@ -387,6 +388,8 @@ export function buildSplPageStylesCss(): string {
       margin-bottom: 22px;
     }
     .spl-title {
+      display: block;
+      width: 100%;
       text-align: center;
       font-weight: 700;
       font-size: 15px;
