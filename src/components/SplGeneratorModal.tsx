@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,6 +21,7 @@ import {
   exportSplToPdf,
   formatSplIndonesianDayDate,
   printSplReport,
+  sortSplEntriesByDate,
   SPL_MIN_OVERTIME_WORK_MINUTES,
 } from '../lib/spl';
 import type {
@@ -60,12 +61,16 @@ export function SplGeneratorModal({
   const [activeIndex, setActiveIndex] = useState(0);
   const [filename, setFilename] = useState('');
   const [busyAction, setBusyAction] = useState<null | 'pdf' | 'html' | 'print'>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const pendingScrollIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open || !vendor) return;
     const baseCfg = ensureSplTemplate(vendor);
     setConfig(baseCfg);
-    const detected = buildSplEntriesFromActivities(activities, baseCfg, 'overtime_only');
+    const detected = sortSplEntriesByDate(
+      buildSplEntriesFromActivities(activities, baseCfg, 'overtime_only')
+    );
     setSourceMode('overtime_only');
     setEntries(detected);
     setActiveIndex(0);
@@ -77,6 +82,16 @@ export function SplGeneratorModal({
     );
     setBusyAction(null);
   }, [open, vendor?.id, activities]);
+
+  useEffect(() => {
+    const targetId = pendingScrollIdRef.current;
+    if (!targetId) return;
+    pendingScrollIdRef.current = null;
+    const el = cardRefs.current.get(targetId);
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [entries]);
 
   const activeEntry = useMemo(
     () => entries[Math.min(activeIndex, Math.max(0, entries.length - 1))] ?? null,
@@ -165,7 +180,9 @@ export function SplGeneratorModal({
 
   const handleChangeSourceMode = (nextMode: 'overtime_only' | 'all') => {
     setSourceMode(nextMode);
-    const rebuilt = buildSplEntriesFromActivities(activities, config, nextMode);
+    const rebuilt = sortSplEntriesByDate(
+      buildSplEntriesFromActivities(activities, config, nextMode)
+    );
     setEntries(rebuilt);
     setActiveIndex(0);
     setFilename(buildDefaultSplFilename(effectiveEmployeeName, rebuilt));
@@ -177,7 +194,7 @@ export function SplGeneratorModal({
     const newEntry: SplEntryItem = {
       id: `spl-manual-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       date: lastDate,
-      overtimeType: detectSplOvertimeType(lastDate, false),
+      overtimeType: detectSplOvertimeType(lastDate, holidayDates.has(lastDate)),
       jobDescription: '',
       startEstimasi: config.defaultOvertimeStart || '17:00',
       startRealisasi: config.defaultOvertimeStart || '17:00',
@@ -189,16 +206,31 @@ export function SplGeneratorModal({
       taxiJumlahVoucher: config.taxiJumlahVoucher,
       taxiNoVoucher: config.taxiNoVoucher,
     };
-    const nextList = [...entries, newEntry];
+    const nextList = sortSplEntriesByDate([...entries, newEntry]);
+    const insertedIdx = nextList.findIndex((item) => item.id === newEntry.id);
+    pendingScrollIdRef.current = newEntry.id;
     setEntries(nextList);
-    setActiveIndex(nextList.length - 1);
+    setActiveIndex(insertedIdx >= 0 ? insertedIdx : nextList.length - 1);
   };
 
   const handleUpdateEntry = (
     id: string,
-    updater: (item: SplEntryItem) => SplEntryItem
+    updater: (item: SplEntryItem) => SplEntryItem,
+    resortByDate = false
   ) => {
-    setEntries((prev) => prev.map((item) => (item.id === id ? updater(item) : item)));
+    setEntries((prev) => {
+      const updated = prev.map((item) => (item.id === id ? updater(item) : item));
+      if (!resortByDate) {
+        return updated;
+      }
+      const sorted = sortSplEntriesByDate(updated);
+      const nextIdx = sorted.findIndex((item) => item.id === id);
+      if (nextIdx >= 0) {
+        setActiveIndex(nextIdx);
+        pendingScrollIdRef.current = id;
+      }
+      return sorted;
+    });
   };
 
   const handleRemoveEntry = (id: string) => {
@@ -461,6 +493,13 @@ export function SplGeneratorModal({
                   return (
                     <div
                       key={item.id}
+                      ref={(el) => {
+                        if (el) {
+                          cardRefs.current.set(item.id, el);
+                        } else {
+                          cardRefs.current.delete(item.id);
+                        }
+                      }}
                       onClick={() => setActiveIndex(idx)}
                       className={`rounded-lg border p-3 space-y-2.5 cursor-pointer transition-colors ${
                         isSelected
@@ -509,12 +548,15 @@ export function SplGeneratorModal({
                             }}
                             onChange={(nextDate) => {
                               const isHol = holidayDates.has(nextDate);
-                              handleUpdateEntry(item.id, (cur) => ({
-                                ...cur,
-                                date: nextDate,
-                                overtimeType: detectSplOvertimeType(nextDate, isHol),
-                              }));
-                              setActiveIndex(idx);
+                              handleUpdateEntry(
+                                item.id,
+                                (cur) => ({
+                                  ...cur,
+                                  date: nextDate,
+                                  overtimeType: detectSplOvertimeType(nextDate, isHol),
+                                }),
+                                true
+                              );
                             }}
                           />
                         </div>

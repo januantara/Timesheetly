@@ -197,6 +197,19 @@ export function computeDailyWorkDurationMinutes(dayActs: ActivityEntry[]): numbe
   return Math.max(summedMinutes, spanMinutes);
 }
 
+export function sortSplEntriesByDate(entries: SplEntryItem[]): SplEntryItem[] {
+  return [...entries].sort((a, b) => {
+    const da = (a.date || '').trim();
+    const db = (b.date || '').trim();
+    if (!da && !db) return 0;
+    if (!da) return 1;
+    if (!db) return -1;
+    const dateCmp = da.localeCompare(db);
+    if (dateCmp !== 0) return dateCmp;
+    return (a.startEstimasi || '').localeCompare(b.startEstimasi || '');
+  });
+}
+
 export function buildSplEntriesFromActivities(
   activities: ActivityEntry[],
   config: SplTemplateConfig,
@@ -307,7 +320,7 @@ export function buildSplEntriesFromActivities(
     });
   }
 
-  return entries;
+  return sortSplEntriesByDate(entries);
 }
 
 export function buildDefaultSplFilename(
@@ -737,11 +750,12 @@ export function generateSplStandaloneHtml(
   fallbackEmployeeName: string,
   title: string
 ): string {
+  const sortedEntries = sortSplEntriesByDate(entries);
   const css = buildSplPageStylesCss();
-  const pagesHtml = entries
+  const pagesHtml = sortedEntries
     .map(
       (entry, idx) =>
-        `<div class="spl-sheet-wrapper${idx < entries.length - 1 ? ' spl-page-break' : ''}">${buildSplSinglePageMarkup(
+        `<div class="spl-sheet-wrapper${idx < sortedEntries.length - 1 ? ' spl-page-break' : ''}">${buildSplSinglePageMarkup(
           entry,
           config,
           fallbackEmployeeName
