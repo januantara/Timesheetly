@@ -7,6 +7,7 @@ import { BackupModal } from './components/BackupModal';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ExportPreviewView } from './components/ExportPreviewView';
 import { ExportVendorModal } from './components/ExportVendorModal';
+import { HtmlToPdfView } from './components/HtmlToPdfView';
 import { ImportActivitiesModal } from './components/ImportActivitiesModal';
 import {
   MergeActivityModal,
@@ -1174,6 +1175,7 @@ export default function App() {
       vendorId: vendor.id,
       vendorName: vendor.vendorName,
       paperOrientation: vendor.paperOrientation,
+      dateFormat: activeDateFormat,
       periodLabel,
       rowCount: rowsToExport.length,
       sheet: loopedSheet,
@@ -1246,6 +1248,7 @@ export default function App() {
     activities: t('Timesheet', 'Timesheet'),
     vendors: t('Vendor Templates', 'Template Vendor'),
     export: t('Preview & Export Reports', 'Pratinjau & Ekspor Laporan'),
+    'html-to-pdf': t('HTML to PDF Converter', 'Konverter HTML ke PDF'),
   };
 
   const activitiesForExportModal = activitiesForExport;
@@ -1671,6 +1674,8 @@ export default function App() {
               onDeleteProfile={handleDeleteVendorProfile}
               onNotify={showNotify}
             />
+          ) : currentView === 'html-to-pdf' ? (
+            <HtmlToPdfView onNotify={showNotify} />
           ) : (
             <ExportPreviewView
               savedExports={ownSavedExports}
@@ -1680,6 +1685,7 @@ export default function App() {
               onDeleteSavedExport={handleDeleteSavedExport}
               onGoToActivities={() => setCurrentView('activities')}
               activeAccountName={settings.defaultPicName}
+              defaultDateFormat={activeDateFormat}
               onNotify={showNotify}
             />
           )}

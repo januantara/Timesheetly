@@ -5,6 +5,7 @@ import type {
   AppLanguage,
   ColumnConfig,
   DateDisplayFormat,
+  SheetTemplate,
   TimeDisplayFormat,
 } from '../types';
 
@@ -80,12 +81,13 @@ export const DATE_FORMAT_OPTIONS: {
   label: string;
   example: string;
 }[] = [
-  { value: 'yyyy-mm-dd', label: 'YYYY-MM-DD', example: '2026-11-15' },
-  { value: 'dd/mm/yyyy', label: 'DD/MM/YYYY', example: '15/11/2026' },
-  { value: 'dd-mm-yyyy', label: 'DD-MM-YYYY', example: '15-11-2026' },
-  { value: 'mm/dd/yyyy', label: 'MM/DD/YYYY', example: '11/15/2026' },
-  { value: 'dd MMM yyyy', label: 'DD MMM YYYY', example: '15 Nov 2026' },
-  { value: 'dd MMMM yyyy', label: 'DD MMMM YYYY', example: '15 November 2026' },
+  { value: 'yyyy-mm-dd', label: 'YYYY-MM-DD', example: '2026-11-10' },
+  { value: 'dd/mm/yyyy', label: 'DD/MM/YYYY', example: '10/11/2026' },
+  { value: 'dd-mm-yyyy', label: 'DD-MM-YYYY', example: '10-11-2026' },
+  { value: 'mm/dd/yyyy', label: 'MM/DD/YYYY', example: '11/10/2026' },
+  { value: 'dd-MMM-yy', label: 'DD-MMM-YY', example: '10-Nov-26' },
+  { value: 'dd MMM yyyy', label: 'DD MMM YYYY', example: '10 Nov 2026' },
+  { value: 'dd MMMM yyyy', label: 'DD MMMM YYYY', example: '10 November 2026' },
 ];
 
 export const TIME_FORMAT_OPTIONS: {
@@ -136,6 +138,8 @@ export function formatDateByPattern(
       return `${d}-${m}-${y}`;
     case 'mm/dd/yyyy':
       return `${m}/${d}/${y}`;
+    case 'dd-MMM-yy':
+      return `${d}-${shortMonth}-${y.slice(-2)}`;
     case 'dd MMM yyyy':
       return `${d} ${shortMonth} ${y}`;
     case 'dd MMMM yyyy':
@@ -144,6 +148,271 @@ export function formatDateByPattern(
     default:
       return `${y}-${m}-${d}`;
   }
+}
+
+const MONTH_NAME_TO_INDEX: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  januari: 1,
+  feb: 2,
+  february: 2,
+  februari: 2,
+  mar: 3,
+  march: 3,
+  maret: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  june: 6,
+  juni: 6,
+  jul: 7,
+  july: 7,
+  juli: 7,
+  aug: 8,
+  agu: 8,
+  august: 8,
+  agustus: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  okt: 10,
+  october: 10,
+  oktober: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  des: 12,
+  december: 12,
+  desember: 12,
+};
+
+function buildValidatedIsoDate(year: number, month: number, day: number): string | null {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < 1900 ||
+    year > 2199 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null;
+  }
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function parseFormattedDateToIso(
+  raw: string,
+  hintFormat?: DateDisplayFormat
+): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+
+  // YYYY-MM-DD
+  let m = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) {
+    return buildValidatedIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  }
+
+  // DD-MM-YYYY
+  m = value.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (m) {
+    return buildValidatedIsoDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  }
+
+  // DD/MM/YYYY or MM/DD/YYYY
+  m = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    const first = Number(m[1]);
+    const second = Number(m[2]);
+    const year = Number(m[3]);
+    if (first > 12) {
+      return buildValidatedIsoDate(year, second, first);
+    }
+    if (second > 12) {
+      return buildValidatedIsoDate(year, first, second);
+    }
+    if (hintFormat === 'mm/dd/yyyy') {
+      return buildValidatedIsoDate(year, first, second);
+    }
+    return buildValidatedIsoDate(year, second, first);
+  }
+
+  // DD-MMM-YY or DD-MMM-YYYY or DD MMM YYYY or DD MMMM YYYY
+  m = value.match(/^(\d{1,2})[\s-]+([A-Za-z]+)[\s-]+(\d{2}|\d{4})$/);
+  if (m) {
+    const day = Number(m[1]);
+    const monthKey = m[2].toLowerCase();
+    const month = MONTH_NAME_TO_INDEX[monthKey];
+    if (!month) return null;
+    const rawYear = Number(m[3]);
+    const year = m[3].length === 2 ? (rawYear >= 70 ? 1900 + rawYear : 2000 + rawYear) : rawYear;
+    return buildValidatedIsoDate(year, month, day);
+  }
+
+  return null;
+}
+
+export function detectDateFormatFromText(raw: string): DateDisplayFormat | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && parseFormattedDateToIso(value)) {
+    return 'yyyy-mm-dd';
+  }
+  if (/^\d{2}-\d{2}-\d{4}$/.test(value) && parseFormattedDateToIso(value)) {
+    return 'dd-mm-yyyy';
+  }
+  if (/^\d{1,2}-[A-Za-z]{3}-\d{2}$/.test(value) && parseFormattedDateToIso(value)) {
+    return 'dd-MMM-yy';
+  }
+  if (/^\d{1,2}\s+[A-Za-z]{3}\s+\d{4}$/.test(value) && parseFormattedDateToIso(value)) {
+    return 'dd MMM yyyy';
+  }
+  if (/^\d{1,2}\s+[A-Za-z]{4,}\s+\d{4}$/.test(value) && parseFormattedDateToIso(value)) {
+    return 'dd MMMM yyyy';
+  }
+  const slashMatch = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (slashMatch) {
+    const first = Number(slashMatch[1]);
+    const second = Number(slashMatch[2]);
+    if (first > 12 && second <= 12) return 'dd/mm/yyyy';
+    if (second > 12 && first <= 12) return 'mm/dd/yyyy';
+    return 'dd/mm/yyyy';
+  }
+  return null;
+}
+
+export function detectDateFormatInSheet(
+  sheet: SheetTemplate,
+  fallback: DateDisplayFormat = 'yyyy-mm-dd'
+): DateDisplayFormat {
+  let slashCandidate: DateDisplayFormat | null = null;
+  for (const cell of Object.values(sheet.cells)) {
+    const val = cell?.value?.trim() ?? '';
+    if (!val || val.startsWith('=')) continue;
+    const detected = detectDateFormatFromText(val);
+    if (!detected) continue;
+    if (detected === 'dd/mm/yyyy' || detected === 'mm/dd/yyyy') {
+      const m = val.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (m) {
+        const first = Number(m[1]);
+        const second = Number(m[2]);
+        if (first > 12) return 'dd/mm/yyyy';
+        if (second > 12) return 'mm/dd/yyyy';
+      }
+      slashCandidate =
+        fallback === 'mm/dd/yyyy' || fallback === 'dd/mm/yyyy' ? fallback : detected;
+      continue;
+    }
+    return detected;
+  }
+  return slashCandidate ?? fallback;
+}
+
+export function reformatPeriodLabel(
+  periodLabel: string,
+  targetFormat: DateDisplayFormat,
+  hintFormat?: DateDisplayFormat
+): string {
+  const trimmed = periodLabel.trim();
+  if (!trimmed) return periodLabel;
+
+  const singleIso = parseFormattedDateToIso(trimmed, hintFormat);
+  if (singleIso) {
+    return formatDateByPattern(singleIso, targetFormat);
+  }
+
+  const rangeMatch = trimmed.match(/^(.+?)\s+([-–—]|s\/d|to)\s+(.+)$/i);
+  if (rangeMatch) {
+    const leftIso = parseFormattedDateToIso(rangeMatch[1], hintFormat);
+    const rightIso = parseFormattedDateToIso(rangeMatch[3], hintFormat);
+    if (leftIso && rightIso) {
+      return `${formatDateByPattern(leftIso, targetFormat)} ${rangeMatch[2]} ${formatDateByPattern(rightIso, targetFormat)}`;
+    }
+  }
+
+  return periodLabel;
+}
+
+function reformatDateCellText(
+  raw: string,
+  targetFormat: DateDisplayFormat,
+  hintFormat?: DateDisplayFormat
+): { value: string; changed: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('=')) {
+    return { value: raw, changed: false };
+  }
+
+  // Exact single date cell
+  const singleIso = parseFormattedDateToIso(trimmed, hintFormat);
+  if (singleIso) {
+    const formatted = formatDateByPattern(singleIso, targetFormat);
+    return { value: formatted, changed: formatted !== raw };
+  }
+
+  // Exact date range cell (e.g. "01 Nov 2026 - 30 Nov 2026")
+  const rangeFormatted = reformatPeriodLabel(trimmed, targetFormat, hintFormat);
+  if (rangeFormatted !== trimmed) {
+    return { value: rangeFormatted, changed: rangeFormatted !== raw };
+  }
+
+  // Prefixed date or date-range metadata cell (e.g. "Period: 01 Nov 2026 - 30 Nov 2026" or "Date : 2026-11-10")
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx > 0 && colonIdx < 32 && !raw.includes('\n')) {
+    const prefix = raw.slice(0, colonIdx + 1);
+    const afterColon = raw.slice(colonIdx + 1);
+    const leadingWs = afterColon.match(/^\s*/)?.[0] ?? ' ';
+    const restTrimmed = afterColon.trim();
+    if (restTrimmed) {
+      const reformattedRest = reformatPeriodLabel(restTrimmed, targetFormat, hintFormat);
+      if (reformattedRest !== restTrimmed) {
+        const nextVal = `${prefix}${leadingWs}${reformattedRest}`;
+        return { value: nextVal, changed: nextVal !== raw };
+      }
+    }
+  }
+
+  return { value: raw, changed: false };
+}
+
+export function reformatSheetDates(
+  sheet: SheetTemplate,
+  targetFormat: DateDisplayFormat,
+  hintFormat?: DateDisplayFormat
+): { sheet: SheetTemplate; updatedCells: number } {
+  const nextCells: SheetTemplate['cells'] = { ...sheet.cells };
+  let updatedCells = 0;
+
+  for (const [key, cell] of Object.entries(sheet.cells)) {
+    if (!cell || !cell.value) continue;
+    const res = reformatDateCellText(cell.value, targetFormat, hintFormat);
+    if (res.changed) {
+      nextCells[key] = { ...cell, value: res.value };
+      updatedCells += 1;
+    }
+  }
+
+  return {
+    sheet: {
+      ...sheet,
+      cells: nextCells,
+    },
+    updatedCells,
+  };
 }
 
 export function formatTimeByPattern(

@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileDown,
   FileSpreadsheet,
+  FileText,
   Pencil,
   Printer,
   Search,
@@ -21,7 +22,11 @@ import {
 } from '../lib/exporters';
 import {
   buildDefaultTimesheetFilename,
+  DATE_FORMAT_OPTIONS,
+  detectDateFormatInSheet,
   formatDateByPattern,
+  reformatPeriodLabel,
+  reformatSheetDates,
 } from '../lib/formatters';
 import { useLanguage } from '../lib/i18n';
 import { getSheetCellDisplayValue } from '../lib/sheetFormulas';
@@ -30,7 +35,13 @@ import {
   getCellSideBorder,
   getMergeCoveringCell,
 } from '../lib/sheetTemplate';
-import type { AppLanguage, SavedExportReport, SheetTemplate } from '../types';
+import type {
+  AppLanguage,
+  DateDisplayFormat,
+  SavedExportReport,
+  SheetTemplate,
+} from '../types';
+import { DateFormatDropdown } from './DateFormatDropdown';
 import { ExcelSheetEditor } from './ExcelSheetEditor';
 
 interface ExportPreviewViewProps {
@@ -41,6 +52,7 @@ interface ExportPreviewViewProps {
   onDeleteSavedExport: (id: string) => Promise<void>;
   onGoToActivities: () => void;
   activeAccountName: string;
+  defaultDateFormat: DateDisplayFormat;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -86,6 +98,7 @@ export function ExportPreviewView({
   onDeleteSavedExport,
   onGoToActivities,
   activeAccountName,
+  defaultDateFormat,
   onNotify,
 }: ExportPreviewViewProps) {
   const { lang, t } = useLanguage();
@@ -109,7 +122,11 @@ export function ExportPreviewView({
 
   useEffect(() => {
     if (selectedReport) {
-      setDraft(structuredClone(selectedReport));
+      const cloned = structuredClone(selectedReport);
+      if (!cloned.dateFormat) {
+        cloned.dateFormat = detectDateFormatInSheet(cloned.sheet, defaultDateFormat);
+      }
+      setDraft(cloned);
       setDirty(false);
       setConfirmDelete(false);
       setConfirmBackUnsaved(false);
@@ -118,7 +135,7 @@ export function ExportPreviewView({
       setDirty(false);
       setConfirmBackUnsaved(false);
     }
-  }, [selectedReport?.id, selectedReport?.updatedAt]);
+  }, [selectedReport?.id, selectedReport?.updatedAt, defaultDateFormat]);
 
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -472,6 +489,50 @@ export function ExportPreviewView({
     setDirty(true);
   };
 
+  const activeDraftDateFormat: DateDisplayFormat =
+    draft.dateFormat ?? detectDateFormatInSheet(draft.sheet, defaultDateFormat);
+
+  const handleChangePreviewDateFormat = (nextFormat: DateDisplayFormat) => {
+    const previousFormat = activeDraftDateFormat;
+    const { sheet: reformattedSheet, updatedCells } = reformatSheetDates(
+      draft.sheet,
+      nextFormat,
+      previousFormat
+    );
+    const nextPeriodLabel = reformatPeriodLabel(
+      draft.periodLabel,
+      nextFormat,
+      previousFormat
+    );
+
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            dateFormat: nextFormat,
+            periodLabel: nextPeriodLabel,
+            sheet: reformattedSheet,
+          }
+        : prev
+    );
+    setDirty(true);
+
+    const opt = DATE_FORMAT_OPTIONS.find((item) => item.value === nextFormat);
+    const label = opt ? `${opt.label} (${opt.example})` : nextFormat;
+    onNotify(
+      'success',
+      updatedCells > 0
+        ? t(
+            `Date format changed to ${label} (${updatedCells} cells updated).`,
+            `Format tanggal diubah ke ${label} (${updatedCells} sel diperbarui).`
+          )
+        : t(
+            `Date format set to ${label}.`,
+            `Format tanggal diatur ke ${label}.`
+          )
+    );
+  };
+
   const handleSave = async (): Promise<boolean> => {
     if (!draft) return false;
     setSaving(true);
@@ -609,38 +670,47 @@ export function ExportPreviewView({
 
   return (
     <div className="space-y-4">
-      {/* Top Bar: Back to History Cards + Save / Delete / Exports */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+      {/* Top Bar: Clean 2-Row Preview Header */}
+      <div className="no-print rounded-xl border border-slate-200 bg-white overflow-visible">
+        {/* Row 1: Navigation, Metadata & Lifecycle Actions */}
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={handleBackToList}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{t('Back to History', 'Kembali ke Riwayat')}</span>
+              <ArrowLeft className="h-3.5 w-3.5 text-slate-500" />
+              <span>{t('Back', 'Kembali')}</span>
             </button>
 
-            <span className="text-slate-300" aria-hidden="true">
-              /
-            </span>
+            <span className="h-4 w-px bg-slate-200 shrink-0" aria-hidden="true" />
 
-            <span className="text-xs font-semibold text-slate-900 truncate">
-              {draft.vendorName}
-            </span>
-
-            <span className="text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap">
-              {draft.periodLabel} · {draft.rowCount} {t('rows', 'baris')}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 text-xs">
+              <span className="font-semibold text-slate-900 truncate max-w-[200px] sm:max-w-xs">
+                {draft.vendorName}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                {draft.periodLabel}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                {draft.rowCount} {t('rows', 'baris')}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {!confirmDelete ? (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-red-600 hover:bg-red-50 whitespace-nowrap"
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-transparent text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 hover:border-red-100 transition-colors whitespace-nowrap shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{t('Delete', 'Hapus')}</span>
@@ -653,14 +723,14 @@ export function ExportPreviewView({
                     await onDeleteSavedExport(draft.id);
                     setConfirmDelete(false);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700 whitespace-nowrap"
+                  className="h-8 px-3 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
                 >
                   {t('Confirm Delete', 'Konfirmasi Hapus')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   {t('Cancel', 'Batal')}
                 </button>
@@ -671,7 +741,7 @@ export function ExportPreviewView({
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 dirty
                   ? 'bg-blue-600 text-white hover:bg-blue-700'
                   : 'bg-slate-900 text-white hover:bg-slate-800'
@@ -690,7 +760,7 @@ export function ExportPreviewView({
         </div>
 
         {confirmBackUnsaved && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-amber-900">
               {t(
                 'You have unsaved changes. Save before returning to history?',
@@ -704,7 +774,7 @@ export function ExportPreviewView({
                   const ok = await handleSave();
                   if (ok) onSelectExport('');
                 }}
-                className="px-3 py-1 rounded-md bg-blue-600 text-white text-xs font-medium hover:bg-blue-700"
+                className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 whitespace-nowrap"
               >
                 {t('Save & Go Back', 'Simpan & Kembali')}
               </button>
@@ -714,14 +784,14 @@ export function ExportPreviewView({
                   setConfirmBackUnsaved(false);
                   onSelectExport('');
                 }}
-                className="px-3 py-1 rounded-md border border-amber-300 bg-white text-xs font-medium text-amber-900 hover:bg-amber-100"
+                className="px-3 py-1.5 rounded-md border border-amber-300 bg-white text-xs font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap"
               >
                 {t('Leave Without Saving', 'Keluar Tanpa Simpan')}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmBackUnsaved(false)}
-                className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 hover:bg-amber-100"
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-amber-100 whitespace-nowrap"
               >
                 {t('Cancel', 'Batal')}
               </button>
@@ -729,21 +799,32 @@ export function ExportPreviewView({
           </div>
         )}
 
-        <div className="pt-3 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1">
-            <input
-              type="text"
-              value={draft.title}
-              onChange={(e) => {
-                setDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev));
-                setDirty(true);
-              }}
-              aria-label={t('Export document title', 'Judul dokumen ekspor')}
-              placeholder={t('Export document title', 'Judul dokumen ekspor')}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600 flex-1 min-w-[220px] max-w-md"
-            />
+        {/* Row 2: Document Title <-> Orientation Tab, with Date Format directly below Orientation Tab */}
+        <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 rounded-b-xl space-y-2.5">
+          {/* Sub-row 1: Filename Input (left) <-> Landscape/Portrait Tab (right) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <FileText className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={draft.title}
+                onChange={(e) => {
+                  setDraft((prev) =>
+                    prev ? { ...prev, title: e.target.value } : prev
+                  );
+                  setDirty(true);
+                }}
+                aria-label={t('Export document title', 'Judul dokumen ekspor')}
+                placeholder={t('Export document title', 'Judul dokumen ekspor')}
+                className="h-9 w-full pl-8 pr-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition-colors"
+              />
+            </div>
 
-            <div className="flex items-center p-0.5 rounded-lg bg-slate-100 text-xs">
+            <div
+              className="h-9 inline-flex items-center p-1 rounded-lg bg-slate-200/70 text-xs shrink-0"
+              role="group"
+              aria-label={t('Paper orientation', 'Orientasi kertas')}
+            >
               {(['landscape', 'portrait'] as const).map((ori) => (
                 <button
                   key={ori}
@@ -754,74 +835,92 @@ export function ExportPreviewView({
                     );
                     setDirty(true);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     draft.paperOrientation === ori
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {ori === 'landscape' ? t('Landscape', 'Lanskap') : t('Portrait', 'Potret')}
+                  {ori === 'landscape'
+                    ? t('Landscape', 'Lanskap')
+                    : t('Portrait', 'Potret')}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadHtml}
-              disabled={exportingHtml}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
-            >
-              <FileCode2 className="h-3.5 w-3.5 text-slate-500" />
-              <span>
-                {exportingHtml
-                  ? t('Preparing...', 'Menyiapkan...')
-                  : t('Download HTML', 'Unduh HTML')}
-              </span>
-            </button>
+          {/* Sub-row 2: Export Actions (left) <-> Date Format directly below Orientation Tab (right) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="h-9 inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={handleDownloadHtml}
+                  disabled={exportingHtml}
+                  title={t('Download standalone HTML', 'Unduh file HTML mandiri')}
+                  className="h-full inline-flex items-center gap-1.5 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 text-slate-500" />
+                  <span>
+                    {exportingHtml ? t('HTML...', 'HTML...') : 'HTML'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              disabled={printingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60"
-            >
-              <Printer className="h-3.5 w-3.5 text-slate-600" />
-              <span>
-                {printingPdf
-                  ? t('Preparing Print...', 'Menyiapkan Cetak...')
-                  : t('Print', 'Cetak')}
-              </span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handlePrintPdf}
+                  disabled={printingPdf}
+                  title={t('Print report', 'Cetak laporan')}
+                  className="h-full inline-flex items-center gap-1.5 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <Printer className="h-3.5 w-3.5 text-slate-500" />
+                  <span>
+                    {printingPdf
+                      ? t('Printing...', 'Mencetak...')
+                      : t('Print', 'Cetak')}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={exportingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60"
-            >
-              <FileDown className="h-3.5 w-3.5 text-slate-600" />
-              <span>
-                {exportingPdf
-                  ? t('Creating PDF...', 'Membuat PDF...')
-                  : t('Download PDF', 'Unduh PDF')}
-              </span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={exportingPdf}
+                  title={t('Download single-page PDF', 'Unduh PDF 1 halaman')}
+                  className="h-full inline-flex items-center gap-1.5 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <FileDown className="h-3.5 w-3.5 text-slate-500" />
+                  <span>
+                    {exportingPdf ? t('PDF...', 'PDF...') : 'PDF'}
+                  </span>
+                </button>
+              </div>
 
-            <button
-              type="button"
-              onClick={handleDownloadExcel}
-              disabled={exportingExcel}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors whitespace-nowrap disabled:opacity-60"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              <span>
-                {exportingExcel
-                  ? t('Creating Excel...', 'Membuat Excel...')
-                  : t('Download Excel (.xlsx)', 'Unduh Excel (.xlsx)')}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={exportingExcel}
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>
+                  {exportingExcel
+                    ? t('Exporting...', 'Mengekspor...')
+                    : t('Excel (.xlsx)', 'Excel (.xlsx)')}
+                </span>
+              </button>
+            </div>
+
+            <div className="ml-auto">
+              <DateFormatDropdown
+                value={activeDraftDateFormat}
+                onChange={handleChangePreviewDateFormat}
+                align="right"
+                helperText={t(
+                  'Updates all recognized date cells in this sheet',
+                  'Memperbarui semua sel tanggal pada sheet ini'
+                )}
+              />
+            </div>
           </div>
         </div>
       </div>

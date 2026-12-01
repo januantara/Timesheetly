@@ -833,3 +833,326 @@ export async function printReportToPdf(
     return 'downloaded_pdf';
   }
 }
+
+export function normalizeHtmlForPreview(rawHtml: string): string {
+  const trimmed = rawHtml.trim();
+  if (!trimmed) return '';
+  if (/<(!doctype|html|body)\b/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 16px;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+  </style>
+</head>
+<body>
+${trimmed}
+</body>
+</html>`;
+}
+
+export interface RawHtmlPdfOptions {
+  marginMm?: number;
+  viewportWidthPx?: number | 'auto';
+}
+
+export interface RawHtmlPdfResult {
+  filename: string;
+  widthMm: number;
+  heightMm: number;
+  widthPx: number;
+  heightPx: number;
+}
+
+function resolveDocumentBackground(doc: Document): string {
+  const win = doc.defaultView;
+  if (!win) return '#ffffff';
+  const candidates = [doc.body, doc.documentElement];
+  for (const el of candidates) {
+    if (!el) continue;
+    const bg = win.getComputedStyle(el).backgroundColor;
+    if (
+      bg &&
+      bg !== 'transparent' &&
+      bg !== 'rgba(0, 0, 0, 0)' &&
+      bg !== 'rgba(0,0,0,0)'
+    ) {
+      return bg;
+    }
+  }
+  return '#ffffff';
+}
+
+export async function exportRawHtmlToSinglePagePdf(
+  rawHtml: string,
+  filename: string,
+  options?: RawHtmlPdfOptions
+): Promise<RawHtmlPdfResult> {
+  const normalizedHtml = normalizeHtmlForPreview(rawHtml);
+  if (!normalizedHtml) {
+    throw new Error(
+      pickLang(
+        getActiveLanguage(),
+        'HTML content is empty. Paste HTML or upload an HTML file first.',
+        'Konten HTML masih kosong. Tempel HTML atau unggah file HTML terlebih dahulu.'
+      )
+    );
+  }
+
+  const marginMm = Math.max(0, Math.min(40, options?.marginMm ?? 8));
+  const initialWidthPx =
+    typeof options?.viewportWidthPx === 'number' && options.viewportWidthPx >= 320
+      ? Math.round(options.viewportWidthPx)
+      : 1200;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-20000px';
+  iframe.style.top = '0';
+  iframe.style.width = `${initialWidthPx}px`;
+  iframe.style.height = '900px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  try {
+    await new Promise<void>((resolve) => {
+      let doneCalled = false;
+      const done = () => {
+        if (!doneCalled) {
+          doneCalled = true;
+          resolve();
+        }
+      };
+      iframe.onload = done;
+      iframe.srcdoc = normalizedHtml;
+      window.setTimeout(done, 1500);
+    });
+
+    const iframeWin = iframe.contentWindow;
+    const iframeDoc = iframe.contentDocument;
+    if (!iframeWin || !iframeDoc || !iframeDoc.body) {
+      throw new Error(
+        pickLang(
+          getActiveLanguage(),
+          'Failed to render HTML document.',
+          'Gagal merender dokumen HTML.'
+        )
+      );
+    }
+
+    // Wait for all images inside the HTML document
+    const imgs = Array.from(iframeDoc.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete) {
+              resolve();
+              return;
+            }
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            window.setTimeout(resolve, 2500);
+          })
+      )
+    );
+
+    // Wait for web fonts if supported
+    if (iframeDoc.fonts?.ready) {
+      await Promise.race([
+        iframeDoc.fonts.ready.catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+      ]);
+    }
+
+    const waitFrames = () =>
+      new Promise<void>((resolve) =>
+        iframeWin.requestAnimationFrame(() =>
+          iframeWin.requestAnimationFrame(() => resolve())
+        )
+      );
+
+    await waitFrames();
+
+    const docEl = iframeDoc.documentElement;
+    const body = iframeDoc.body;
+
+    // Detect Timesheetly standalone export wrapper or full document dimensions
+    const sheetScope = iframeDoc.querySelector('.sheet-export-scope') as HTMLElement | null;
+    const sheetCanvas = iframeDoc.querySelector('.sheet-canvas') as HTMLElement | null;
+
+    let captureTarget: HTMLElement = body;
+    let captureWidthPx: number;
+    let captureHeightPx: number;
+
+    if (sheetScope && options?.viewportWidthPx === 'auto') {
+      const targetWidth = Math.ceil(
+        Math.max(
+          sheetScope.scrollWidth,
+          sheetCanvas?.scrollWidth ?? 0,
+          sheetScope.getBoundingClientRect().width
+        )
+      );
+      iframe.style.width = `${Math.max(320, targetWidth + 32)}px`;
+      await waitFrames();
+      captureTarget = sheetScope;
+      captureWidthPx = Math.max(
+        100,
+        Math.ceil(Math.max(sheetScope.scrollWidth, sheetScope.getBoundingClientRect().width))
+      );
+      captureHeightPx = Math.max(
+        60,
+        Math.ceil(Math.max(sheetScope.scrollHeight, sheetScope.getBoundingClientRect().height))
+      );
+    } else {
+      const overflowWidth = Math.max(
+        docEl.scrollWidth,
+        body.scrollWidth,
+        Math.ceil(body.getBoundingClientRect().width)
+      );
+      captureWidthPx =
+        options?.viewportWidthPx === 'auto'
+          ? Math.max(initialWidthPx, overflowWidth)
+          : Math.max(initialWidthPx, overflowWidth);
+
+      if (captureWidthPx !== initialWidthPx) {
+        iframe.style.width = `${captureWidthPx}px`;
+        await waitFrames();
+      }
+
+      captureHeightPx = Math.max(
+        60,
+        Math.ceil(
+          Math.max(
+            docEl.scrollHeight,
+            body.scrollHeight,
+            docEl.offsetHeight,
+            body.offsetHeight,
+            body.getBoundingClientRect().height
+          )
+        )
+      );
+    }
+
+    // Expand iframe height so nothing is clipped by the viewport
+    iframe.style.height = `${captureHeightPx + 40}px`;
+    await waitFrames();
+
+    // Re-check height after expanding iframe
+    if (captureTarget === body) {
+      captureHeightPx = Math.max(
+        captureHeightPx,
+        Math.ceil(Math.max(docEl.scrollHeight, body.scrollHeight))
+      );
+    } else {
+      captureHeightPx = Math.max(
+        captureHeightPx,
+        Math.ceil(captureTarget.scrollHeight)
+      );
+    }
+
+    const bgColor = resolveDocumentBackground(iframeDoc);
+
+    // Keep rendered canvas within safe browser memory/dimension limits while staying crisp
+    const maxDim = Math.max(captureWidthPx, captureHeightPx);
+    const dimScale = 13500 / Math.max(1, maxDim);
+    const areaScale = Math.sqrt(
+      100_000_000 / Math.max(1, captureWidthPx * captureHeightPx)
+    );
+    const targetScale = Math.min(2, Math.max(0.5, Math.min(dimScale, areaScale)));
+
+    const renderedCanvas = await html2canvas(captureTarget, {
+      scale: targetScale,
+      backgroundColor: bgColor,
+      useCORS: true,
+      allowTaint: false,
+      logging: false,
+      width: captureWidthPx,
+      height: captureHeightPx,
+      windowWidth: captureWidthPx,
+      windowHeight: captureHeightPx,
+      scrollX: 0,
+      scrollY: 0,
+    });
+
+    // Build a single continuous custom-sized PDF page fitted strictly to the rendered content (no A4/Letter pagination)
+    const pxToMm = 25.4 / 96;
+    let contentWidthMm = captureWidthPx * pxToMm;
+    let contentHeightMm = captureHeightPx * pxToMm;
+    let effectiveMarginMm = marginMm;
+
+    // PDF 1.7 viewers cap single-page dimension at 14,400 pt (~5080 mm); proportionally fit within 5000 mm if exceeded
+    const maxPdfDimensionMm = 5000;
+    const rawPageW = contentWidthMm + effectiveMarginMm * 2;
+    const rawPageH = contentHeightMm + effectiveMarginMm * 2;
+    if (rawPageW > maxPdfDimensionMm || rawPageH > maxPdfDimensionMm) {
+      const shrinkRatio = maxPdfDimensionMm / Math.max(rawPageW, rawPageH);
+      contentWidthMm *= shrinkRatio;
+      contentHeightMm *= shrinkRatio;
+      effectiveMarginMm *= shrinkRatio;
+    }
+
+    const pageWidthMm = Math.max(
+      40,
+      Number((contentWidthMm + effectiveMarginMm * 2).toFixed(2))
+    );
+    const pageHeightMm = Math.max(
+      40,
+      Number((contentHeightMm + effectiveMarginMm * 2).toFixed(2))
+    );
+    const docOrientation: 'portrait' | 'landscape' =
+      pageWidthMm > pageHeightMm ? 'landscape' : 'portrait';
+
+    const doc = new jsPDF({
+      orientation: docOrientation,
+      unit: 'mm',
+      format: [pageWidthMm, pageHeightMm],
+    });
+
+    const actualPageW = doc.internal.pageSize.getWidth();
+    const actualPageH = doc.internal.pageSize.getHeight();
+    const drawW = Math.max(10, actualPageW - effectiveMarginMm * 2);
+    const drawH = Math.max(10, actualPageH - effectiveMarginMm * 2);
+
+    const imgDataUrl = renderedCanvas.toDataURL('image/png');
+    doc.addImage(
+      imgDataUrl,
+      'PNG',
+      effectiveMarginMm,
+      effectiveMarginMm,
+      drawW,
+      drawH,
+      undefined,
+      'FAST'
+    );
+
+    const safeFilename = `${sanitizeExportFilename(filename || 'document')}.pdf`;
+    doc.save(safeFilename);
+
+    return {
+      filename: safeFilename,
+      widthMm: pageWidthMm,
+      heightMm: pageHeightMm,
+      widthPx: captureWidthPx,
+      heightPx: captureHeightPx,
+    };
+  } finally {
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
+    }
+  }
+}

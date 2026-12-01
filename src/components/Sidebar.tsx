@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ClipboardList,
   Database,
+  FileCode2,
   FileSpreadsheet,
   Layers,
   PanelLeftClose,
@@ -66,6 +67,11 @@ export function Sidebar({
       label: t('Preview & Export', 'Pratinjau & Ekspor'),
       icon: FileSpreadsheet,
       count: savedExportCount,
+    },
+    {
+      id: 'html-to-pdf',
+      label: t('HTML to PDF', 'HTML ke PDF'),
+      icon: FileCode2,
     },
   ];
 

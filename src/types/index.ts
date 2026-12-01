@@ -154,13 +154,14 @@ export interface ActivityFilterState {
   endDate: string;
 }
 
-export type AppView = 'activities' | 'vendors' | 'export';
+export type AppView = 'activities' | 'vendors' | 'export' | 'html-to-pdf';
 
 export type DateDisplayFormat =
   | 'yyyy-mm-dd'
   | 'dd/mm/yyyy'
   | 'dd-mm-yyyy'
   | 'mm/dd/yyyy'
+  | 'dd-MMM-yy'
   | 'dd MMM yyyy'
   | 'dd MMMM yyyy';
 
@@ -188,6 +189,7 @@ export interface SavedExportReport {
   vendorId: string;
   vendorName: string;
   paperOrientation: PaperOrientation;
+  dateFormat?: DateDisplayFormat;
   periodLabel: string;
   rowCount: number;
   sheet: SheetTemplate;
