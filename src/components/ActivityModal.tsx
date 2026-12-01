@@ -243,12 +243,20 @@ export function ActivityModal({
   }, [open, initialEntry, timeTouched, holidayTouched, date, existingActivities]);
 
   const existingDateMetaMap = useMemo(() => {
-    const map = new Map<string, { isHoliday?: boolean; hasActivity?: boolean }>();
+    const map = new Map<
+      string,
+      { isHoliday?: boolean; hasActivity?: boolean; tooltip?: string }
+    >();
     for (const item of existingActivities) {
       if (item.id === initialEntry?.id) continue;
+      const start = item.startTime?.trim() || '';
+      const end = item.endTime?.trim() || '';
+      const timeTooltip =
+        start || end ? `${start || '--:--'} – ${end || '--:--'}` : undefined;
       map.set(item.date, {
         isHoliday: Boolean(item.isHoliday),
         hasActivity: Boolean(item.activity.trim()),
+        tooltip: timeTooltip,
       });
     }
     return map;

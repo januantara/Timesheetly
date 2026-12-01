@@ -5,6 +5,7 @@ import {
   Download,
   FileJson,
   FileSpreadsheet,
+  FileText,
   Pencil,
   Plus,
   Save,
@@ -15,30 +16,38 @@ import {
 import { useLanguage } from '../lib/i18n';
 import { getDefaultActiveVendorId } from '../lib/seedData';
 import { ensureSheetTemplate } from '../lib/sheetTemplate';
+import { ensureSplTemplate } from '../lib/spl';
 import {
   exportAllVendorTemplatesToJson,
   exportVendorTemplateToExcel,
   exportVendorTemplateToJson,
   importVendorTemplatesFromFile,
 } from '../lib/templateTransfer';
-import type { SheetTemplate, VendorProfile } from '../types';
+import type { SheetTemplate, SplTemplateConfig, VendorProfile } from '../types';
 import { ExcelSheetEditor } from './ExcelSheetEditor';
+import { SplTemplateEditor } from './SplTemplateEditor';
+
+type VendorTemplateSubSection = 'timesheet' | 'spl';
 
 interface VendorTemplatesViewProps {
   vendorProfiles: VendorProfile[];
   activeVendorId: string;
+  activeAccountName: string;
   onSelectActiveVendor: (id: string) => Promise<void> | void;
   onSaveProfile: (profile: VendorProfile) => Promise<void>;
   onDeleteProfile: (id: string) => Promise<void>;
+  onOpenSplGenerator: (vendor: VendorProfile) => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
 export function VendorTemplatesView({
   vendorProfiles,
   activeVendorId,
+  activeAccountName,
   onSelectActiveVendor,
   onSaveProfile,
   onDeleteProfile,
+  onOpenSplGenerator,
   onNotify,
 }: VendorTemplatesViewProps) {
   const { t } = useLanguage();
@@ -48,6 +57,8 @@ export function VendorTemplatesView({
     vendorProfiles.find((v) => v.id === fallbackId) ??
     vendorProfiles[0];
 
+  const [activeSubSection, setActiveSubSection] =
+    useState<VendorTemplateSubSection>('timesheet');
   const [draft, setDraft] = useState<VendorProfile | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -111,6 +122,14 @@ export function VendorTemplatesView({
       if (!prev) return prev;
       const current = ensureSheetTemplate(prev);
       return { ...prev, sheetTemplate: updater(current) };
+    });
+    setDirty(true);
+  };
+
+  const handleSplTemplateChange = (nextSpl: SplTemplateConfig) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return { ...prev, splTemplate: nextSpl };
     });
     setDirty(true);
   };
@@ -340,10 +359,13 @@ export function VendorTemplatesView({
     );
   };
 
+  const splConfig = ensureSplTemplate(draft);
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Compact Single-Row Clean Vendor Selector & Icon Actions */}
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Compact Vendor Selector, Icon Actions & Sub-Section Tabs */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-visible">
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         {/* Left: Custom Styled Vendor Select Dropdown + Inline Rename Toggle + Add */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           {editingName ? (
@@ -602,29 +624,31 @@ export function VendorTemplatesView({
           </div>
         </div>
 
-        {/* Right: Orientation + Icon-only Save & Delete */}
+        {/* Right: Orientation (Timesheet only) + Icon-only Save & Delete */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center p-0.5 rounded-lg bg-slate-100 text-xs">
-            {(['landscape', 'portrait'] as const).map((ori) => (
-              <button
-                key={ori}
-                type="button"
-                onClick={() => {
-                  setDraft((prev) =>
-                    prev ? { ...prev, paperOrientation: ori } : prev
-                  );
-                  setDirty(true);
-                }}
-                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                  draft.paperOrientation === ori
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {ori === 'landscape' ? t('Landscape', 'Lanskap') : t('Portrait', 'Potret')}
-              </button>
-            ))}
-          </div>
+          {activeSubSection === 'timesheet' && (
+            <div className="flex items-center p-0.5 rounded-lg bg-slate-100 text-xs">
+              {(['landscape', 'portrait'] as const).map((ori) => (
+                <button
+                  key={ori}
+                  type="button"
+                  onClick={() => {
+                    setDraft((prev) =>
+                      prev ? { ...prev, paperOrientation: ori } : prev
+                    );
+                    setDirty(true);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
+                    draft.paperOrientation === ori
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {ori === 'landscape' ? t('Landscape', 'Lanskap') : t('Portrait', 'Potret')}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Icon-only Save Button */}
           <button
@@ -699,16 +723,64 @@ export function VendorTemplatesView({
               </div>
             ))}
         </div>
+        </div>
+
+        {/* Sub-section Tabs: Timesheet & Surat Perintah Lembur (SPL) */}
+        <div
+          className="px-4 border-t border-slate-100 bg-slate-50/50 rounded-b-xl flex items-center gap-1 overflow-x-auto"
+          role="tablist"
+          aria-label={t('Vendor template sections', 'Sub-bagian template vendor')}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubSection === 'timesheet'}
+            onClick={() => setActiveSubSection('timesheet')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeSubSection === 'timesheet'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>{t('Timesheet', 'Timesheet')}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubSection === 'spl'}
+            onClick={() => setActiveSubSection('spl')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeSubSection === 'spl'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>{t('Surat Perintah Lembur (SPL)', 'Surat Perintah Lembur (SPL)')}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Full-Width Excel-Style Sheet Designer */}
-      <ExcelSheetEditor
-        sheet={sheet}
-        mode="template"
-        historyKey={draft.id}
-        onChange={handleSheetChange}
-        onNotify={onNotify}
-      />
+      {/* Active Sub-Section Content */}
+      {activeSubSection === 'timesheet' ? (
+        <ExcelSheetEditor
+          sheet={sheet}
+          mode="template"
+          historyKey={draft.id}
+          onChange={handleSheetChange}
+          onNotify={onNotify}
+        />
+      ) : (
+        <SplTemplateEditor
+          vendor={draft}
+          config={splConfig}
+          activeAccountName={activeAccountName}
+          onChange={handleSplTemplateChange}
+          onOpenGenerator={() => onOpenSplGenerator(draft)}
+        />
+      )}
     </div>
   );
 }

@@ -146,6 +146,7 @@ function normalizeImportedProfile(
         : 'Approved By',
     columns: Array.isArray(raw.columns) ? raw.columns : [],
     sheetTemplate: raw.sheetTemplate,
+    splTemplate: raw.splTemplate ? structuredClone(raw.splTemplate) : undefined,
     updatedAt: nowIso,
   };
 

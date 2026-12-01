@@ -5,6 +5,7 @@ import {
   FileCode2,
   FileDown,
   FileSpreadsheet,
+  FileText,
   X,
 } from 'lucide-react';
 import {
@@ -46,6 +47,7 @@ interface ExportVendorModalProps {
     preparedByName: string;
     approvedByName: string;
   }) => Promise<void>;
+  onOpenSplGenerator: (vendor: VendorProfile) => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -60,6 +62,7 @@ export function ExportVendorModal({
   timeFormat,
   onSelectDefaultVendor,
   onSaveToPreview,
+  onOpenSplGenerator,
   onNotify,
 }: ExportVendorModalProps) {
   const { t } = useLanguage();
@@ -347,14 +350,34 @@ export function ExportVendorModal({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={busyAction !== null}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-              >
-                {t('Cancel', 'Batal')}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={busyAction !== null}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {t('Cancel', 'Batal')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedVendor) {
+                      onOpenSplGenerator(selectedVendor);
+                    }
+                  }}
+                  disabled={busyAction !== null || !selectedVendor}
+                  title={t(
+                    'Generate Overtime Order Letter (SPL) from these activities',
+                    'Buat Surat Perintah Lembur (SPL) dari aktivitas ini'
+                  )}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50/70 text-xs font-medium text-blue-700 hover:bg-blue-100/70 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>{t('Generate SPL', 'Buat SPL')}</span>
+                </button>
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button

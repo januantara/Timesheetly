@@ -126,6 +126,54 @@ export interface SheetTemplate {
   loopRanges?: SheetLoopRange[];
 }
 
+export type SplOvertimeType =
+  | 'reguler'
+  | 'weekend'
+  | 'cuti_bersama'
+  | 'hari_raya';
+
+export interface SplTemplateConfig {
+  enabled: boolean;
+  companyName: string;
+  divisionName: string;
+  formTitle: string;
+  introText: string;
+  orderText: string;
+  employeeName: string;
+  npp: string;
+  staffId: string;
+  defaultOvertimeStart: string; // HH:mm e.g. "17:00"
+  includeJobDescription: boolean;
+  taxiVoucherGranted: boolean;
+  taxiBerangkat: string;
+  taxiTujuan: string;
+  taxiJumlahVoucher: string;
+  taxiNoVoucher: string;
+  closingText: string;
+  city: string;
+  approverGreeting: string;
+  approverRole: string;
+  approverName: string;
+  requesterLabel: string;
+  requesterName: string;
+}
+
+export interface SplEntryItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  overtimeType: SplOvertimeType;
+  jobDescription: string;
+  startEstimasi: string; // HH:mm
+  startRealisasi: string; // HH:mm
+  endEstimasi: string; // HH:mm
+  endRealisasi: string; // HH:mm
+  taxiVoucherGranted: boolean;
+  taxiBerangkat: string;
+  taxiTujuan: string;
+  taxiJumlahVoucher: string;
+  taxiNoVoucher: string;
+}
+
 export interface VendorProfile {
   id: string;
   vendorName: string;
@@ -142,6 +190,7 @@ export interface VendorProfile {
   approvedByLabel: string;
   columns: ColumnConfig[];
   sheetTemplate?: SheetTemplate;
+  splTemplate?: SplTemplateConfig;
   updatedAt: string;
 }
 

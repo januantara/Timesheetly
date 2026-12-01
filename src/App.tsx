@@ -15,6 +15,7 @@ import {
 } from './components/MergeActivityModal';
 import { ProfileLoginView } from './components/ProfileLoginView';
 import { Sidebar } from './components/Sidebar';
+import { SplGeneratorModal } from './components/SplGeneratorModal';
 import { Toast, type ToastMessage } from './components/Toast';
 import { VendorTemplatesView } from './components/VendorTemplatesView';
 import { buildActivityExtractionPrompt } from './lib/activityImport';
@@ -120,6 +121,10 @@ export default function App() {
   const [mergeBusy, setMergeBusy] = useState(false);
   const [promptCopied, setPromptCopied] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [splGeneratorState, setSplGeneratorState] = useState<{
+    vendor: VendorProfile;
+    activities: ActivityEntry[];
+  } | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountDraft, setAccountDraft] = useState('');
@@ -1669,9 +1674,19 @@ export default function App() {
             <VendorTemplatesView
               vendorProfiles={vendorProfiles}
               activeVendorId={activeVendor?.id ?? ''}
+              activeAccountName={settings.defaultPicName}
               onSelectActiveVendor={handleSelectDefaultVendor}
               onSaveProfile={handleSaveVendorProfile}
               onDeleteProfile={handleDeleteVendorProfile}
+              onOpenSplGenerator={(vendor) =>
+                setSplGeneratorState({
+                  vendor,
+                  activities:
+                    activitiesForExportModal.length > 0
+                      ? activitiesForExportModal
+                      : ownActivities,
+                })
+              }
               onNotify={showNotify}
             />
           ) : currentView === 'html-to-pdf' ? (
@@ -1776,6 +1791,22 @@ export default function App() {
         timeFormat={activeTimeFormat}
         onSelectDefaultVendor={handleSelectDefaultVendor}
         onSaveToPreview={handleConfirmCreateExport}
+        onOpenSplGenerator={(vendor) => {
+          setExportModalOpen(false);
+          setSplGeneratorState({
+            vendor,
+            activities: activitiesForExportModal,
+          });
+        }}
+        onNotify={showNotify}
+      />
+
+      <SplGeneratorModal
+        open={Boolean(splGeneratorState)}
+        onClose={() => setSplGeneratorState(null)}
+        vendor={splGeneratorState?.vendor}
+        activities={splGeneratorState?.activities ?? []}
+        activeAccountName={settings.defaultPicName}
         onNotify={showNotify}
       />
 
