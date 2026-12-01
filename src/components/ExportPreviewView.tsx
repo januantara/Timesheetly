@@ -215,6 +215,7 @@ export function ExportPreviewView({
               const thumb = item.sheet.images[0]?.dataUrl;
               const isConfirmingDelete = cardConfirmDeleteId === item.id;
               const isDownloadingPdf = cardDownloadingKey === `${item.id}-pdf`;
+              const isDownloadingHtml = cardDownloadingKey === `${item.id}-html`;
               const isDownloadingExcel = cardDownloadingKey === `${item.id}-excel`;
 
               return (
@@ -337,6 +338,44 @@ export function ExportPreviewView({
                         <FileDown
                           className={`h-3.5 w-3.5 ${
                             isDownloadingPdf ? 'animate-pulse text-blue-600' : ''
+                          }`}
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={cardDownloadingKey !== null}
+                        title={t('Download HTML', 'Unduh HTML')}
+                        aria-label={`${t('Download HTML', 'Unduh HTML')} ${item.title}`}
+                        onClick={async () => {
+                          setCardDownloadingKey(`${item.id}-html`);
+                          try {
+                            await downloadSheetHtmlReport(
+                              item.sheet,
+                              item.title,
+                              item.paperOrientation
+                            );
+                            onNotify(
+                              'success',
+                              t(
+                                `HTML "${item.title}" downloaded.`,
+                                `HTML "${item.title}" berhasil diunduh.`
+                              )
+                            );
+                          } catch {
+                            onNotify(
+                              'error',
+                              t('Failed to generate HTML file.', 'Gagal membuat file HTML.')
+                            );
+                          } finally {
+                            setCardDownloadingKey(null);
+                          }
+                        }}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                      >
+                        <FileCode2
+                          className={`h-3.5 w-3.5 ${
+                            isDownloadingHtml ? 'animate-pulse text-blue-600' : ''
                           }`}
                         />
                       </button>
