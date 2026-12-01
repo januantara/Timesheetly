@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Download, RotateCcw, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ClipboardPaste, Download, RotateCcw, Upload, X } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
 import type {
   ActivityEntry,
@@ -36,6 +36,16 @@ export function BackupModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [jsonText, setJsonText] = useState('');
+  const [textError, setTextError] = useState('');
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmReset(false);
+      setJsonText('');
+      setTextError('');
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -61,19 +71,51 @@ export function BackupModal({
     onNotify('success', t('JSON backup file downloaded.', 'File cadangan JSON diunduh.'));
   };
 
+  const restoreFromJsonText = async (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      throw new Error(
+        t('Please paste backup JSON first.', 'Silakan tempel teks backup JSON terlebih dahulu.')
+      );
+    }
+
+    const unfenced = trimmed
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+
+    let parsed: BackupPayload;
+    try {
+      parsed = JSON.parse(unfenced) as BackupPayload;
+    } catch {
+      throw new Error(
+        t('Invalid JSON syntax. Please check your backup text.', 'Format JSON tidak valid. Periksa kembali teks cadangan Anda.')
+      );
+    }
+
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      (!Array.isArray(parsed.activities) && !Array.isArray(parsed.vendorProfiles))
+    ) {
+      throw new Error(
+        t('Invalid backup file format.', 'Format file cadangan tidak valid.')
+      );
+    }
+
+    await onRestoreBackup(parsed);
+    onNotify('success', t('Data restored successfully.', 'Data berhasil dipulihkan.'));
+    onClose();
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setBusy(true);
+    setTextError('');
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as BackupPayload;
-      if (!parsed || (!Array.isArray(parsed.activities) && !Array.isArray(parsed.vendorProfiles))) {
-        throw new Error(t('Invalid backup file format.', 'Format file cadangan tidak valid.'));
-      }
-      await onRestoreBackup(parsed);
-      onNotify('success', t('Data restored successfully.', 'Data berhasil dipulihkan.'));
-      onClose();
+      await restoreFromJsonText(text);
     } catch (err) {
       onNotify(
         'error',
@@ -84,6 +126,23 @@ export function BackupModal({
     } finally {
       setBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRestoreFromTextarea = async () => {
+    setBusy(true);
+    setTextError('');
+    try {
+      await restoreFromJsonText(jsonText);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : t('Failed to restore JSON backup.', 'Gagal memulihkan cadangan JSON.');
+      setTextError(msg);
+      onNotify('error', msg);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -110,9 +169,9 @@ export function BackupModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="backup-modal-title"
-        className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden"
+        className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
           <h2 id="backup-modal-title" className="font-display text-base font-semibold text-slate-900">
             {t('Data & Backup', 'Data & Cadangan')}
           </h2>
@@ -126,7 +185,7 @@ export function BackupModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto">
           <div className="grid grid-cols-3 gap-3">
             <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50">
               <div className="text-xs text-slate-500">{t('Activities', 'Aktivitas')}</div>
@@ -164,7 +223,7 @@ export function BackupModal({
               type="button"
               onClick={handleExportJson}
               disabled={busy}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors whitespace-nowrap disabled:opacity-60"
             >
               <Download className="h-4 w-4" />
               <span>{t('Download Backup (.json)', 'Unduh Cadangan (.json)')}</span>
@@ -174,10 +233,10 @@ export function BackupModal({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60"
             >
               <Upload className="h-4 w-4" />
-              <span>{t('Restore from JSON', 'Pulihkan dari JSON')}</span>
+              <span>{t('Restore from File', 'Pulihkan dari File')}</span>
             </button>
             <input
               ref={fileInputRef}
@@ -186,6 +245,64 @@ export function BackupModal({
               onChange={handleFileChange}
               className="hidden"
             />
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="backup-json-textarea"
+                className="text-xs font-semibold text-slate-700"
+              >
+                {t('Or Paste Backup JSON', 'Atau Tempel Backup JSON')}
+              </label>
+              {jsonText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJsonText('');
+                    setTextError('');
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-800"
+                >
+                  {t('Clear', 'Bersihkan')}
+                </button>
+              )}
+            </div>
+
+            <textarea
+              id="backup-json-textarea"
+              rows={5}
+              value={jsonText}
+              onChange={(e) => {
+                setJsonText(e.target.value);
+                if (textError) setTextError('');
+              }}
+              placeholder={t(
+                '{\n  "version": 2,\n  "activities": [...],\n  "vendorProfiles": [...]\n}',
+                '{\n  "version": 2,\n  "activities": [...],\n  "vendorProfiles": [...]\n}'
+              )}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/50 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:bg-white resize-y"
+            />
+
+            {textError && (
+              <p className="text-xs text-red-600">{textError}</p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleRestoreFromTextarea}
+                disabled={busy || !jsonText.trim()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                <span>
+                  {busy
+                    ? t('Restoring...', 'Memulihkan...')
+                    : t('Restore from JSON Text', 'Pulihkan dari Teks JSON')}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-200">
