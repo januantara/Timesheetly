@@ -174,6 +174,36 @@ export interface SplEntryItem {
   taxiNoVoucher: string;
 }
 
+export interface BeritaAcaraTemplateConfig {
+  enabled: boolean;
+  companyName: string;
+  divisionName: string;
+  formTitle: string;
+  introText: string;
+  employeeName: string;
+  npp: string;
+  kelompok: string;
+  signatureGroupLabel: string;
+  defaultKeterangan: string;
+  witnessLabel: string;
+  witnessName: string;
+  witnessSignatureDataUrl?: string;
+  employeeGreeting: string;
+  employeeSignatureDataUrl?: string;
+  approverLabel: string;
+  approverName: string;
+  approverRole: string;
+  approverSignatureDataUrl?: string;
+}
+
+export interface BeritaAcaraEntryItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  jamDatang: string; // HH:mm
+  jamPulang: string; // HH:mm
+  keterangan: string;
+}
+
 export interface VendorProfile {
   id: string;
   vendorName: string;
@@ -191,6 +221,7 @@ export interface VendorProfile {
   columns: ColumnConfig[];
   sheetTemplate?: SheetTemplate;
   splTemplate?: SplTemplateConfig;
+  beritaAcaraTemplate?: BeritaAcaraTemplateConfig;
   updatedAt: string;
 }
 

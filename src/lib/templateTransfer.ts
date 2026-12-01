@@ -147,6 +147,9 @@ function normalizeImportedProfile(
     columns: Array.isArray(raw.columns) ? raw.columns : [],
     sheetTemplate: raw.sheetTemplate,
     splTemplate: raw.splTemplate ? structuredClone(raw.splTemplate) : undefined,
+    beritaAcaraTemplate: raw.beritaAcaraTemplate
+      ? structuredClone(raw.beritaAcaraTemplate)
+      : undefined,
     updatedAt: nowIso,
   };
 

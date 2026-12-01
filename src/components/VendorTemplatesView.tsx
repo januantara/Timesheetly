@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ClipboardCheck,
   Download,
   FileJson,
   FileSpreadsheet,
@@ -13,6 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { ensureBeritaAcaraTemplate } from '../lib/beritaAcara';
 import { useLanguage } from '../lib/i18n';
 import { getDefaultActiveVendorId } from '../lib/seedData';
 import { ensureSheetTemplate } from '../lib/sheetTemplate';
@@ -23,11 +25,17 @@ import {
   exportVendorTemplateToJson,
   importVendorTemplatesFromFile,
 } from '../lib/templateTransfer';
-import type { SheetTemplate, SplTemplateConfig, VendorProfile } from '../types';
+import type {
+  BeritaAcaraTemplateConfig,
+  SheetTemplate,
+  SplTemplateConfig,
+  VendorProfile,
+} from '../types';
+import { BeritaAcaraTemplateEditor } from './BeritaAcaraTemplateEditor';
 import { ExcelSheetEditor } from './ExcelSheetEditor';
 import { SplTemplateEditor } from './SplTemplateEditor';
 
-type VendorTemplateSubSection = 'timesheet' | 'spl';
+type VendorTemplateSubSection = 'timesheet' | 'spl' | 'berita_acara';
 
 interface VendorTemplatesViewProps {
   vendorProfiles: VendorProfile[];
@@ -37,6 +45,7 @@ interface VendorTemplatesViewProps {
   onSaveProfile: (profile: VendorProfile) => Promise<void>;
   onDeleteProfile: (id: string) => Promise<void>;
   onOpenSplGenerator: (vendor: VendorProfile) => void;
+  onOpenBeritaAcaraGenerator: (vendor: VendorProfile) => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -48,6 +57,7 @@ export function VendorTemplatesView({
   onSaveProfile,
   onDeleteProfile,
   onOpenSplGenerator,
+  onOpenBeritaAcaraGenerator,
   onNotify,
 }: VendorTemplatesViewProps) {
   const { t } = useLanguage();
@@ -130,6 +140,14 @@ export function VendorTemplatesView({
     setDraft((prev) => {
       if (!prev) return prev;
       return { ...prev, splTemplate: nextSpl };
+    });
+    setDirty(true);
+  };
+
+  const handleBeritaAcaraTemplateChange = (nextBa: BeritaAcaraTemplateConfig) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return { ...prev, beritaAcaraTemplate: nextBa };
     });
     setDirty(true);
   };
@@ -360,6 +378,7 @@ export function VendorTemplatesView({
   };
 
   const splConfig = ensureSplTemplate(draft);
+  const beritaAcaraConfig = ensureBeritaAcaraTemplate(draft);
 
   return (
     <div className="flex flex-col gap-4">
@@ -760,6 +779,21 @@ export function VendorTemplatesView({
             <FileText className="h-3.5 w-3.5" />
             <span>{t('Surat Perintah Lembur (SPL)', 'Surat Perintah Lembur (SPL)')}</span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubSection === 'berita_acara'}
+            onClick={() => setActiveSubSection('berita_acara')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeSubSection === 'berita_acara'
+                ? 'border-blue-600 text-blue-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            <span>{t('Berita Acara', 'Berita Acara')}</span>
+          </button>
         </div>
       </div>
 
@@ -772,13 +806,21 @@ export function VendorTemplatesView({
           onChange={handleSheetChange}
           onNotify={onNotify}
         />
-      ) : (
+      ) : activeSubSection === 'spl' ? (
         <SplTemplateEditor
           vendor={draft}
           config={splConfig}
           activeAccountName={activeAccountName}
           onChange={handleSplTemplateChange}
           onOpenGenerator={() => onOpenSplGenerator(draft)}
+        />
+      ) : (
+        <BeritaAcaraTemplateEditor
+          vendor={draft}
+          config={beritaAcaraConfig}
+          activeAccountName={activeAccountName}
+          onChange={handleBeritaAcaraTemplateChange}
+          onOpenGenerator={() => onOpenBeritaAcaraGenerator(draft)}
         />
       )}
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookmarkCheck,
   Check,
+  ClipboardCheck,
   FileCode2,
   FileDown,
   FileSpreadsheet,
@@ -48,6 +49,7 @@ interface ExportVendorModalProps {
     approvedByName: string;
   }) => Promise<void>;
   onOpenSplGenerator: (vendor: VendorProfile) => void;
+  onOpenBeritaAcaraGenerator: (vendor: VendorProfile) => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -63,6 +65,7 @@ export function ExportVendorModal({
   onSelectDefaultVendor,
   onSaveToPreview,
   onOpenSplGenerator,
+  onOpenBeritaAcaraGenerator,
   onNotify,
 }: ExportVendorModalProps) {
   const { t } = useLanguage();
@@ -376,6 +379,24 @@ export function ExportVendorModal({
                 >
                   <FileText className="h-3.5 w-3.5" />
                   <span>{t('Generate SPL', 'Buat SPL')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedVendor) {
+                      onOpenBeritaAcaraGenerator(selectedVendor);
+                    }
+                  }}
+                  disabled={busyAction !== null || !selectedVendor}
+                  title={t(
+                    'Generate Berita Acara from these activities',
+                    'Buat Berita Acara dari aktivitas ini'
+                  )}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <ClipboardCheck className="h-3.5 w-3.5 text-blue-600" />
+                  <span>{t('Berita Acara', 'Berita Acara')}</span>
                 </button>
               </div>
 

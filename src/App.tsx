@@ -4,6 +4,7 @@ import type { Driver } from 'driver.js';
 import { ActivitiesView } from './components/ActivitiesView';
 import { ActivityModal } from './components/ActivityModal';
 import { BackupModal } from './components/BackupModal';
+import { BeritaAcaraGeneratorModal } from './components/BeritaAcaraGeneratorModal';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ExportPreviewView } from './components/ExportPreviewView';
 import { ExportVendorModal } from './components/ExportVendorModal';
@@ -122,6 +123,10 @@ export default function App() {
   const [promptCopied, setPromptCopied] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [splGeneratorState, setSplGeneratorState] = useState<{
+    vendor: VendorProfile;
+    activities: ActivityEntry[];
+  } | null>(null);
+  const [beritaAcaraGeneratorState, setBeritaAcaraGeneratorState] = useState<{
     vendor: VendorProfile;
     activities: ActivityEntry[];
   } | null>(null);
@@ -1687,6 +1692,15 @@ export default function App() {
                       : ownActivities,
                 })
               }
+              onOpenBeritaAcaraGenerator={(vendor) =>
+                setBeritaAcaraGeneratorState({
+                  vendor,
+                  activities:
+                    activitiesForExportModal.length > 0
+                      ? activitiesForExportModal
+                      : ownActivities,
+                })
+              }
               onNotify={showNotify}
             />
           ) : currentView === 'html-to-pdf' ? (
@@ -1798,6 +1812,13 @@ export default function App() {
             activities: activitiesForExportModal,
           });
         }}
+        onOpenBeritaAcaraGenerator={(vendor) => {
+          setExportModalOpen(false);
+          setBeritaAcaraGeneratorState({
+            vendor,
+            activities: activitiesForExportModal,
+          });
+        }}
         onNotify={showNotify}
       />
 
@@ -1806,6 +1827,15 @@ export default function App() {
         onClose={() => setSplGeneratorState(null)}
         vendor={splGeneratorState?.vendor}
         activities={splGeneratorState?.activities ?? []}
+        activeAccountName={settings.defaultPicName}
+        onNotify={showNotify}
+      />
+
+      <BeritaAcaraGeneratorModal
+        open={Boolean(beritaAcaraGeneratorState)}
+        onClose={() => setBeritaAcaraGeneratorState(null)}
+        vendor={beritaAcaraGeneratorState?.vendor}
+        activities={beritaAcaraGeneratorState?.activities ?? []}
         activeAccountName={settings.defaultPicName}
         onNotify={showNotify}
       />
